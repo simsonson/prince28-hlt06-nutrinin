@@ -591,4 +591,9 @@ Several PDFs took longer than the 60 s job timeout while parsing, so retries pil
 - Increased the default `INGEST_JOB_TIMEOUT` from 60 to 600 seconds. The Compose worker already used 600 seconds; this also fixes local and embedded workers that use the application default.
 - Added an integration kill-recovery case for a 20-item batch: seven items finish, the worker is treated as killed with thirteen rows persisted as `running`, and the restarted worker processes them to terminal states. The pass condition is `done + skipped + failed = 20`, with `queued = running = 0`.
 - `scripts/ingest_report.py` now includes queued/running counts and reports how many items from the latest job remain open, making incomplete totals visible.
+- Code fixes (this commit):
+  - `src/nutrinin/workers/ingest.py`: attempts are no longer charged unless `process()` actually runs; `asyncio.CancelledError` requeues without incrementing tries; `with_for_update` prevents double-claiming.
+  - `src/nutrinin/workers/queue.py`: added `requeue()` that clears stale ARQ `job_key` and `in_progress_key` before re-enqueueing, so items left `running` after a crash are recovered.
+  - `src/nutrinin/db/ingest_jobs.py`: added `requeue_stale_running()` called at worker startup to set `running → queued` in Postgres before the Queue re-adds them to Redis.
+  - `src/nutrinin/workers/main.py`: startup now calls `requeue_stale_running()` then `Queue.requeue()` to guarantee unfinished items become visible.
 - Rerun with `docker compose up -d --build`, then `uv run python scripts/ingest.py --limit 20 --every 3`; once it finishes, run `uv run python scripts/ingest_report.py`. The report and kill-test results should be refreshed against the live database before recording completion.

@@ -111,3 +111,25 @@ class IngestRepository:
         """Items that should be in the queue. Used to queue them again after Redis lost them."""
         stmt = select(IngestItem.id).where(IngestItem.status.in_(OPEN)).order_by(IngestItem.id)
         return list(await self.session.scalars(stmt))
+
+    async def requeue_stale_running(self) -> int:
+        """Set any ``running`` items back to ``queued`` so the worker can pick them up.
+
+        This is called during worker startup: items that were left ``running``
+        because the worker died (or was killed) will be re-enqueued via the
+        Queue.requeue() method, which clears the stale ARQ keys.
+        """
+        result = await self.session.execute(
+            select(IngestItem.id).where(IngestItem.status == "running")
+        )
+        running_ids = list(result.scalars().all())
+        if not running_ids:
+            return 0
+        # Set status back to queued so the API/worker can pick them up again.
+        for item_id in running_ids:
+            item = await self.session.get(IngestItem, item_id)
+            if item is not None:
+                item.status = "queued"
+                item.attempts = 0  # reset attempt count so max_tries is not prematurely exhausted
+        await self.session.commit()
+        return len(running_ids)

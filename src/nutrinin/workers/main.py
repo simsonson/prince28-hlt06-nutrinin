@@ -51,7 +51,15 @@ async def startup(ctx: dict) -> None:
             }
     # Redis may have forgotten jobs (a restart without persistence). Postgres has not.
     async with ctx["sessionmaker"]() as session:
-        lost = await Queue(ctx["redis"]).put(await IngestRepository(session).open_item_ids())
+        # First, set any running items back to queued so they can be picked up.
+        await IngestRepository(session).requeue_stale_running()
+        # Then pull the now-queued item IDs and re-enqueue them via Queue.requeue()
+        # which clears stale ARQ keys (job_key + in_progress_key).
+        open_ids = await IngestRepository(session).open_item_ids()
+        if open_ids:
+            lost = await Queue(ctx["redis"]).requeue(open_ids)
+        else:
+            lost = 0
     logger.info("worker ready, %s unfinished item(s) put back in the queue", lost)
 
 

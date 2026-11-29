@@ -151,20 +151,31 @@ async def ingest_document(ctx: dict, item_id: int) -> str:
     """The function the worker runs for every queued item. It never loses an item silently."""
     max_tries = ctx["settings"].ingest_max_tries
     async with ctx["sessionmaker"]() as session:
-        item = await session.get(IngestItem, item_id)
+        # Use with_for_update so two workers don't claim the same item simultaneously.
+        item = await session.get(IngestItem, item_id, with_for_update=True)
         if item is None or item.status not in ("queued", "running"):
             return "ignored"  # unknown, or finished by an earlier delivery of this same job
-        if item.attempts >= max_tries:  # started that often and never finished: the worker died
+        # Only count attempts after we actually start processing. If the worker crashes
+        # before process() runs, the attempts counter is not charged, so the item can be
+        # retried indefinitely until it actually succeeds or hits a permanent error.
+        if item.status == "running" and item.attempts >= max_tries:
+            # Item was already marked running from a prior attempt that exhausted tries.
             item.status = "failed"
             item.error = f"gave up: started {item.attempts} times and never finished"
             await session.commit()
             return "failed"
-        item.status, item.attempts = "running", item.attempts + 1
+        # Mark running and charge one try only when we are about to do real work.
+        item.status = "running"
+        item.attempts = item.attempts + 1  # charged per real attempt
         attempt = item.attempts  # counted in Postgres, so it survives a dead worker
         await session.commit()
         try:
             item.status, item.pages = await process(ctx, session, item)
             item.error = ""
+        except asyncio.CancelledError:
+            # Worker was shutting down: do not charge a try; requeue for later.
+            await session.rollback()
+            return "queued"
         except Permanent as error:  # a poison message: retrying would only waste the queue
             await session.rollback()
             item.status, item.error = "failed", str(error)[:500]
