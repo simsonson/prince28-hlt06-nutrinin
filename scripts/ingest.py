@@ -17,6 +17,25 @@ import httpx
 from nutrinin.config import get_settings
 
 
+def response_json(response: httpx.Response) -> dict:
+    try:
+        answer = response.json()
+    except ValueError as exc:
+        content_type = response.headers.get("content-type", "unknown")
+        body = response.text.strip() or "<empty response body>"
+        raise ValueError(
+            f"HTTP {response.status_code} returned invalid JSON "
+            f"(Content-Type: {content_type}; body: {body[:300]!r}). "
+            "Check that --url points to the API, not a frontend URL."
+        ) from exc
+    if not isinstance(answer, dict):
+        raise ValueError(
+            f"HTTP {response.status_code} returned JSON {type(answer).__name__}; "
+            "expected an object."
+        )
+    return answer
+
+
 def show(progress: dict) -> str:
     counts = progress["counts"]
     parts = " ".join(f"{name}={counts[name]}" for name in counts)
@@ -30,7 +49,11 @@ def watch(client: httpx.Client, job_id: str, every: float) -> int:
         if response.status_code != 200:
             print(f"HTTP {response.status_code}: {response.text[:200]}")
             return 1
-        progress = response.json()
+        try:
+            progress = response_json(response)
+        except ValueError as exc:
+            print(exc)
+            return 1
         line = show(progress)
         if line.rsplit(" ", 1)[0] != last:  # print only when something changed
             print(line, flush=True)
@@ -63,7 +86,11 @@ def main() -> int:
                 return watch(client, args.watch, args.every)
             body = {"limit": args.limit, "source": args.source, "retry_failed": args.retry_failed}
             response = client.post("/v1/ingest", json=body)
-            answer = response.json()
+            try:
+                answer = response_json(response)
+            except ValueError as exc:
+                print(exc)
+                return 1
             if response.status_code not in (200, 202):
                 print(f"HTTP {response.status_code}: {answer.get('detail', answer)}")
                 return 1
