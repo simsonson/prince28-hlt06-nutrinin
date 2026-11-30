@@ -542,14 +542,17 @@ An initial metadata run could not query the configured database because PostgreS
 
 ### D10 · Queue and worker
 
-- First run: 20 documents queued; it did not finish. At 414.8 s (the kill checkpoint): done 1, skipped 0, failed 5, queued 9, running 5.
-- Pace: 69.1 s per terminal item at the checkpoint (414.8 s / 6 outcomes; incomplete-run throughput), `INGEST_RPM=12`, `INGEST_CONCURRENCY=2`.
+- First completed batch today: 10 documents queued, finished in 185.4 s. Done 10, skipped 0, failed 0.
+- The next 10-item batch finished in 99.8 s: done 7, skipped 0, failed 3.
+- Latest completed batch: 19 documents queued, finished in 671.8 s. Done 11, skipped 0, failed 8; queued 0 and running 0.
+- Pace: 18.5 s per document for the first batch; 35.4 s per requested item for the latest batch (671.8 / 19). `INGEST_RPM=12`, `INGEST_CONCURRENCY=2`.
 
 ### Kill test
 
-- Queued: 20. At the kill: queued 9, running 5, done 1, failed 5 (skipped 0).
-- After the new worker, as of 1,054.2 s: done 1 + skipped 0 + failed 6 = 7; 13 remain open (2 queued, 11 running), so the 20-item completion check is not met.
-- Documents in the database: 21 total, 21 different ids (20 seeded sample records + 1 ingested PDF).
+- Queued: 20. At the earlier live kill checkpoint: queued 9, running 5, done 1, failed 5 (skipped 0).
+- After the new worker in that earlier run: done 1 + skipped 0 + failed 6 = 7, not 20; 13 items remained open, so I do not count that old run as a passed kill test.
+- No successful 20-item kill/restart run is verified yet. The integration test currently simulates recovery by manually resetting statuses to `queued`; that does not verify the worker's startup requeue path.
+- Documents in the current corpus database: 32, different IDs: 32 (equal).
 - The interrupted items came back within 0.01 s of worker startup. Why that long: startup scans Postgres for queued/running item ids and re-enqueues them in Redis; restarting the worker took about a minute after the kill.
 - Why nothing was doubled (one sentence, in my own words): each file gets a deterministic id from its SHA-256, and the worker checks that id before inserting, so a retry finds the existing document.
 
@@ -557,22 +560,21 @@ An initial metadata run could not query the configured database because PostgreS
 
 | Stage (parse / extract / download / gave up) | Items | What I did |
 |---|---|---|
-| parse (`no_text_layer`) | 6 | Left in the dead-letter list; these scans need OCR before retrying. |
-| parse timeout observed | 13 items were still open at the last snapshot (2 queued, 11 running); not all were yet classified | Stopped the worker after repeated 60 s job timeouts; parser/runtime needs follow-up. |
+| parse (`no_text_layer`) | 20 total (8 in the latest batch; all latest-batch failures) | Left in the dead-letter list; these scans need OCR before retrying. |
 
 ### Live ingestion
 
-- NutriNIN on Render: 0 of 5 documents done, 0 failed; no job was queued because `POST /v1/ingest` returned 404 (the live deployment does not expose this route yet).
-- A request without the token gets status 404 on that route, so the deployed authentication behavior could not be checked; the route was not found before auth ran.
+- NutriNIN on Render: 1 of 1 document done, 0 failed, in 45 s. This was today's live smoke run; a fresh five-document run was not recorded.
+- A request without the token gets status 401 when `ADMIN_TOKEN` is configured (confirmed by the route's authentication code; I did not repeat that live POST today).
 
 ### Week 2 against Monday's estimate
 
-- `docs/CAPACITY.md` said: 1,031 pages, 228,794 estimated tokens. `docs/INGEST_REPORT.md` says: 114 pages, 19,302 estimated tokens (partial local run).
-- The difference is 917 pages and 209,492 tokens; only one new PDF finished parsing, while 6 scans failed and 13 items were still open at the last snapshot.
+- `docs/CAPACITY.md` said: 1,031 pages, 228,794 estimated tokens. `docs/INGEST_REPORT.md` (refreshed 30 Nov 2026 21:35) says: 3,088 pages, 1,575,285 estimated tokens.
+- The difference is +2,057 pages and +1,346,491 tokens. The Monday number measured the original 10-file start corpus; the current report is the accumulated 32-document database after later ingestions, so the two snapshots are not like-for-like.
 
 ### One thing that went wrong today, and how I fixed it
 
-Several PDFs took longer than the 60 s job timeout while parsing, so retries piled up. I killed and restarted the worker; it requeued the 14 unfinished items from Postgres in Redis, confirming recovery, but the repeated parser timeouts remained and I stopped the worker to avoid another retry loop. The local job is incomplete and needs a parser/timeout fix before it can pass the 20-item completion check.
+Several PDFs used to exceed the 60 s job timeout while parsing, so retries piled up. I raised the default timeout to 600 s and kept recovery state in Postgres; today's 19-item run then reached a terminal state, with 11 documents ingested and all 8 scan-only failures recorded as parse errors instead of being left open.
 
 ### Queue follow-up
 
@@ -628,6 +630,60 @@ Current stats identify T. Longvah / IFCT 2017 as the largest: 53% of structure c
 
 Sentence-boundary detection would need about 10^5 sentence vectors first. At the capacity estimate of $0.15 per million tokens and ₹95 per dollar, the current 1.71M chunk tokens imply about ₹24 total, or ₹0.007 per page across 3,305 pages, for a sentence-embedding pass. Tomorrow's chunk embeddings apply to the chunks stored today; they do not create sentence vectors for free. Semantic chunking would also require embeddings for the newly created chunks. I kept the deterministic 400-token baseline for tomorrow and would prototype semantic boundaries only if retrieval results justify the extra cost and complexity.
 
+## uv run python scripts/ingest.py --limit 1 --url https://nutrinin.onrender.com
+
+- HTTP 202: job a7c04cbdee3146bf9c68f8294476639e, 1 queued
+- working   queued=1 running=0 done=0 skipped=0 failed=0 pages=0 0s
+- working   queued=0 running=1 done=0 skipped=0 failed=0 pages=0 4s
+- finished  queued=0 running=0 done=1 skipped=0 failed=0 pages=114 45s
+
+
 ### One thing that went wrong today, and how I fixed it
 
 The first larger spot-check run failed when Windows' cp1252 output encoding could not print a Unicode fraction. I reran it with `PYTHONIOENCODING=utf-8`; the seeded samples then completed and could be reviewed.
+
+## D11 · Chunking: two strategies
+
+<!-- chunks:start -->
+| | fixed | structure |
+|---|---|---|
+| Documents | 44 | 44 |
+| Chunks | 5,004 | 12,090 |
+| Parents (bigger context) | 0 | 1,301 |
+| Tokens in all chunks | 1,967,902 | 1,705,560 |
+| Smallest | 58 | 1 |
+| 10% are below | 385 | 16 |
+| Median | 398 | 36 |
+| 90% are below | 399 | 388 |
+| Largest | 400 | 2,733 |
+| Tiny (under 20 tokens) | 0 | 2,225 |
+| Over the limit | 0 | 849 |
+| Exact duplicates | 4 | 670 |
+| Document with most chunks | T. Longvah (20%) | T. Longvah (53%) |
+| of kind `list` | 0 | 134 |
+| of kind `table` | 0 | 851 |
+| of kind `text` | 5,004 | 11,105 |
+
+Chunk limit: 400 tokens. Histogram (tokens: chunks):
+
+```
+fixed
+       0-49                                0
+      50-99                                8
+    100-199                                12
+    200-299                                9
+    300-399 ############################## 4895
+    400-599                                80
+    600-999                                0
+      1000+                                0
+structure
+       0-49 ############################## 6777
+      50-99 ####                           833
+    100-199 ####                           944
+    200-299 ####                           958
+    300-399 ########                       1705
+    400-599 ###                            594
+    600-999 #                              232
+      1000+                                47
+```
+<!-- chunks:end -->
