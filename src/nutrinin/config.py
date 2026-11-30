@@ -42,8 +42,13 @@ class Settings(BaseSettings):
     worker_in_api: bool = False  # True where no separate worker service exists (free hosting)
     ingest_concurrency: int = 2  # documents a worker handles at the same time
     ingest_rpm: float = 12.0  # model calls per minute, shared by those documents
-    ingest_job_timeout: int = 600  # seconds; PDFs may take several minutes to parse
+    ingest_job_timeout: int = 600  # seconds; a longer job is stopped and tried again
     ingest_max_tries: int = 3
+
+    # Chunking (Day 11). Sizes are in tokens: about 4 characters each.
+    chunk_strategy: Literal["fixed", "structure"] = "structure"
+    chunk_tokens: int = 400  # the most a chunk may hold
+    chunk_overlap: int = 60  # tokens repeated between two neighbours (fixed strategy only)
 
     @field_validator("database_url")
     @classmethod

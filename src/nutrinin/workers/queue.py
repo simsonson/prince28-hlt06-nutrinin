@@ -28,5 +28,13 @@ class Queue:
             added += job is not None
         return added
 
+    async def requeue(self, item_ids: list[int]) -> int:
+        """Requeue the given item ids so the worker picks them up again."""
+        added = 0
+        for item_id in item_ids:
+            job = await self.pool.enqueue_job(JOB, item_id, _job_id=f"ingest:{item_id}")
+            added += job is not None
+        return added
+
     async def close(self) -> None:
         await self.pool.aclose()

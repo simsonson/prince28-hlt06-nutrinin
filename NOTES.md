@@ -1,4 +1,4 @@
-﻿# Engineering notes: NutriNIN
+# Engineering notes: NutriNIN
 
 ## D03 - PostgreSQL
 
@@ -592,3 +592,42 @@ Several PDFs took longer than the 60 s job timeout while parsing, so retries pil
 - Added an integration kill-recovery case for a 20-item batch: seven items finish, the worker is treated as killed with thirteen rows persisted as `running`, and the restarted worker processes them to terminal states. The pass condition is `done + skipped + failed = 20`, with `queued = running = 0`.
 - `scripts/ingest_report.py` now includes queued/running counts and reports how many items from the latest job remain open, making incomplete totals visible.
 - Rerun with `docker compose up -d --build`, then `uv run python scripts/ingest.py --limit 20 --every 3`; once it finishes, run `uv run python scripts/ingest_report.py`. The report and kill-test results should be refreshed against the live database before recording completion.
+
+## D11 · My decision
+
+### Spot checks (5 per strategy, seed 11)
+
+For each sample: could it answer a question on its own?
+
+| # | Strategy | Document, page | Tokens | Makes sense alone? | Problem (cut table, mid-sentence, no section…) |
+|---|---|---|---:|---|---|
+| 1 | structure | T. Longvah / IFCT, p.420 (#115473) | 18 | No | One food-code record with values, but no nutrient column labels or units. |
+| 2 | structure | T. Longvah / IFCT, p.420 (#115482) | 14 | No | Guava food-code record and values, missing the table headings and units. |
+| 3 | structure | T. Longvah / IFCT, p.445 (#115700) | 27 | No | Broken multi-row table header; labels split into fragments without data. |
+| 4 | structure | Dietary Guidelines, p.46 (#116447) | 386 | Partly | Weekly meal-plan rows remain, but the person/serving context is unclear and the text runs into the next meal heading. |
+| 5 | structure | Annual Report, p.108 (#117399) | 400 | No | Very wide table repeats TDF/SDF labels across columns; row/column relationships are unclear. |
+| 6 | fixed | Annual Report, p.120 (#47191) | 399 | Partly | Starts mid-discussion and ends mid-sentence (“was initia…”); methodology context is incomplete. |
+| 7 | fixed | Annual Report, p.122 (#47195) | 395 | Partly | Results narrative refers to tables 1–4 but does not include their numeric rows. |
+| 8 | fixed | Annual Report, p.174 (#47304) | 399 | Partly | Conference table header and entries are together, but the chunk ends partway through the table. |
+| 9 | fixed | Annual Report, p.159 (#47650) | 398 | No | Starts within a training/awards list; headings and entries are separated by stray counts. |
+| 10 | fixed | Annual Report, p.8 (#48075) | 399 | Partly | Staff roster has some department labels, but begins mid-list and mixes sections. |
+
+- The chunk holding the answer to question 1 (“What does the NIN ‘My Plate for the Day’ recommend for vegetables and fruits?”): structure chunk **#59** (PDF p.24, 303 tokens), fixed chunk **#23** (PDF p.24, 399 tokens). These are per-document chunk ordinals from the local DGI 2024 spot check, not database IDs. I would show the **structure** chunk: its table and labels stay together, while the fixed chunk also contains adjacent table content.
+- I chose the **structure** strategy because sample **#4** preserves a useful weekly meal-plan block, and the spot checks show fixed chunks can start or end mid-sentence or split table context. Structure still has many tiny, incomplete IFCT records, so this is a better baseline rather than a fully solved table problem.
+- Chunk size: **400 tokens**, because the My Plate answer fits in a 303-token structure chunk and reducing to 250 increased the median from 36 to 58 while increasing the number over the run's limit from 849 to 1,272. The 250 run also created 14,447 chunks versus 12,090 at 400 (+19.5%). The 400-token structure rebuild is active for tomorrow's embeddings.
+
+### Table header check
+
+Question 3 (“What is the iron content of ragi per 100 g according to IFCT 2017?”) needs IFCT Table 5, row A010. In the structure output, the 33-token ragi row (#2357) and 72-token Iron (Fe) header (#2347) are separate chunks; the answer row has no header. Fixed@400 chunk #266 also lacks the header. In a larger fixed spot sample (100 chunks, seed 11), 44 chunks contained table-like rows and 16 of those lacked a Markdown header separator (36%). This is a spot-sample count, not a corpus-wide rate. The earlier 483/851 (57%) figure counted over-limit table chunks and did not directly count header/row separation.
+
+### Worst document: keep IFCT 2017
+
+Current stats identify T. Longvah / IFCT 2017 as the largest: 53% of structure chunks, 20% of fixed chunks, from 585 pages (18% of corpus pages). Keep it because the evaluation needs ragi iron and food-composition comparisons, and trusted IFCT nutrient data is part of the product. The release-notes example does not match this corpus: if a separate demo corpus has release notes that almost no demo question needs, omit them from that demo corpus as a scope decision.
+
+### Semantic chunking, on paper
+
+Sentence-boundary detection would need about 10^5 sentence vectors first. At the capacity estimate of $0.15 per million tokens and ₹95 per dollar, the current 1.71M chunk tokens imply about ₹24 total, or ₹0.007 per page across 3,305 pages, for a sentence-embedding pass. Tomorrow's chunk embeddings apply to the chunks stored today; they do not create sentence vectors for free. Semantic chunking would also require embeddings for the newly created chunks. I kept the deterministic 400-token baseline for tomorrow and would prototype semantic boundaries only if retrieval results justify the extra cost and complexity.
+
+### One thing that went wrong today, and how I fixed it
+
+The first larger spot-check run failed when Windows' cp1252 output encoding could not print a Unicode fraction. I reran it with `PYTHONIOENCODING=utf-8`; the seeded samples then completed and could be reviewed.
