@@ -1,5 +1,6 @@
 """The ingest job against a real Postgres: done, skipped, failed, retried, never lost or doubled."""
 
+from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -153,65 +154,90 @@ async def test_a_document_that_keeps_killing_the_worker_is_given_up(world):
     assert await world["count"](Document) == 0  # it was not touched a fourth time
 
 
-async def test_killed_batch_of_twenty_recovers_and_reaches_terminal_counts(world):
-    """Kill the worker with 20 items running, then restart and verify all reach terminal states."""
+async def test_recovery_requeues_interrupted_batch_of_twenty(world):
+    """One 20-item job: interrupted items are requeued and reach terminal states."""
+
     ctx = world["ctx"]
-    # Queue 20 documents
-    record_ids = []
+    llm = world["llm"]
+
+    # Create 20 distinct, real test documents.
+    records = []
+
     for i in range(20):
-        rid, (item_id,) = await world["queue"](world["record"](f"doc_{i}.md"))
-        record_ids.append((rid, item_id))
-    # Simulate the worker processing some to "running" and some staying "queued"
-    # First, mark all items as running
+        record = world["record"](f"doc_{i}.md")
+
+        Path(record["path"]).write_text(
+            f"# Test document {i}\n\n"
+            f"This is a unique integration test document. "
+            f"It contains enough text to exercise parsing, "
+            f"chunking and extraction. Document number {i}.\n",
+            encoding="utf-8",
+        )
+
+        records.append(record)
+
+    # IMPORTANT: One repository call creates ONE job with 20 items.
+    job_id, item_ids = await world["queue"](*records)
+
+    assert len(item_ids) == 20
+
+    # Give the fake LLM a valid response for every document.
+    llm.script = [GOOD] * 20
+
+    # Simulate a worker interruption: all 20 items were running.
     async with ctx["sessionmaker"]() as session:
-        for _, item_id in record_ids:
+        job = await session.get(IngestJob, job_id)
+
+        assert job is not None
+        assert job.requested == 20
+
+        for item_id in item_ids:
             item = await session.get(IngestItem, item_id)
-            if item:
-                item.status = "running"
-                item.attempts = 1
+            assert item is not None
+
+            item.status = "running"
+            item.attempts = 1
+
         await session.commit()
-    # Now kill the worker (simulated by just proceeding without it)
-    # The items tagged "running" should be recovered on restart
-    # Reset them to queued and let the worker process them
+
+    # Exercise the ACTUAL PostgreSQL recovery method.
     async with ctx["sessionmaker"]() as session:
-        for _, item_id in record_ids:
-            item = await session.get(IngestItem, item_id)
-            if item:
-                item.status = "queued"
-                item.attempts = 0
-        await session.commit()
-    # Run the worker to process all 20 items
-    # With INGEST_JOB_TIMEOUT=600 and INGEST_RPM=12, INGEST_CONCURRENCY=2
-    # each document takes about 60s, so 20 documents take about 120s
-    # We'll just call ingest_document for each item
-    for _, item_id in record_ids:
+        repo = IngestRepository(session)
+        requeued = await repo.requeue_stale_running()
+        pending_ids = await repo.open_item_ids()
+
+    assert requeued == 20
+    assert set(pending_ids) == set(item_ids)
+
+    # Process the recovered items.
+    for item_id in pending_ids:
         await ingest_document(ctx, item_id)
-    # Check that all 20 items are in terminal states
+
+    # Verify only this job, not unrelated database records.
     async with ctx["sessionmaker"]() as session:
-        total = await session.scalar(select(func.count()).select_from(IngestItem))
-        done = await session.scalar(
-            select(func.count()).select_from(IngestItem).where(IngestItem.status == "done")
+        job = await session.get(IngestJob, job_id)
+
+        rows = list(await session.scalars(select(IngestItem).where(IngestItem.job_id == job_id)))
+
+        statuses = [item.status for item in rows]
+
+        done = statuses.count("done")
+        failed = statuses.count("failed")
+        skipped = statuses.count("skipped")
+        queued = statuses.count("queued")
+        running = statuses.count("running")
+
+        assert job.requested == 20
+        assert len(rows) == 20
+
+        assert done + failed + skipped == 20, (
+            f"Expected 20 terminal items, got "
+            f"{done + failed + skipped}: "
+            f"{done} done, {failed} failed, {skipped} skipped"
         )
-        failed = await session.scalar(
-            select(func.count()).select_from(IngestItem).where(IngestItem.status == "failed")
-        )
-        skipped = await session.scalar(
-            select(func.count()).select_from(IngestItem).where(IngestItem.status == "skipped")
-        )
-        running = await session.scalar(
-            select(func.count()).select_from(IngestItem).where(IngestItem.status == "running")
-        )
-        queued = await session.scalar(
-            select(func.count()).select_from(IngestItem).where(IngestItem.status == "queued")
-        )
-    assert total == 20
-    assert done + failed + skipped == 20, (
-        "Expected 20 terminal items, "
-        f"got {done + failed + skipped} "
-        f"({done} done, {failed} failed, {skipped} skipped)"
-    )
-    assert queued == 0, f"Expected 0 queued items, got {queued}"
-    assert running == 0, f"Expected 0 running items, got {running}"
+
+        assert queued == 0
+        assert running == 0
 
 
 async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_later(world):
