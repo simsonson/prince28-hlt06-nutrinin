@@ -647,43 +647,54 @@ The first larger spot-check run failed when Windows' cp1252 output encoding coul
 <!-- chunks:start -->
 | | fixed | structure |
 |---|---|---|
-| Documents | 44 | 44 |
-| Chunks | 5,004 | 12,090 |
-| Parents (bigger context) | 0 | 1,301 |
-| Tokens in all chunks | 1,967,902 | 1,705,560 |
+| Documents | 43 | 43 |
+| Chunks | 4,719 | 11,672 |
+| Parents (bigger context) | 0 | 1,219 |
+| Tokens in all chunks | 1,857,719 | 1,611,780 |
 | Smallest | 58 | 1 |
-| 10% are below | 385 | 16 |
-| Median | 398 | 36 |
-| 90% are below | 399 | 388 |
-| Largest | 400 | 2,733 |
-| Tiny (under 20 tokens) | 0 | 2,225 |
-| Over the limit | 0 | 849 |
-| Exact duplicates | 4 | 670 |
-| Document with most chunks | T. Longvah (20%) | T. Longvah (53%) |
-| of kind `list` | 0 | 134 |
-| of kind `table` | 0 | 851 |
-| of kind `text` | 5,004 | 11,105 |
+| 10% are below | 387 | 16 |
+| Median | 398 | 35 |
+| 90% are below | 399 | 386 |
+| Largest | 400 | 2,468 |
+| Tiny (under 20 tokens) | 0 | 2,182 |
+| Over the limit | 0 | 777 |
+| Exact duplicates | 6 | 660 |
+| Document with most chunks | T. Longvah (21%) | T. Longvah (55%) |
+| of kind `list` | 0 | 133 |
+| of kind `table` | 0 | 763 |
+| of kind `text` | 4,719 | 10,776 |
 
 Chunk limit: 400 tokens. Histogram (tokens: chunks):
 
 ```
 fixed
        0-49                                0
-      50-99                                8
-    100-199                                12
-    200-299                                9
-    300-399 ############################## 4895
-    400-599                                80
+      50-99                                6
+    100-199                                13
+    200-299                                10
+    300-399 ############################## 4616
+    400-599                                74
     600-999                                0
       1000+                                0
 structure
-       0-49 ############################## 6777
-      50-99 ####                           833
-    100-199 ####                           944
-    200-299 ####                           958
-    300-399 ########                       1705
-    400-599 ###                            594
-    600-999 #                              232
-      1000+                                47
+       0-49 ############################## 6657
+      50-99 ####                           778
+    100-199 ####                           868
+    200-299 ####                           915
+    300-399 #######                        1653
+    400-599 ###                            564
+    600-999 #                              192
+      1000+                                45
 ```
 <!-- chunks:end -->
+
+### D12 · Embeddings
+
+- Comparison did not complete: Gemini returned HTTP 429 while embedding `gemini-embedding-001`. The corpus has 11,012 chunk texts; the persisted cache is unchanged at 992/11,012 for `gemini-embedding-001` and 0/11,012 for `gemini-embedding-2`. Request count and elapsed time were not recorded. No second run or cache-hit result.
+- Model choice and Hit@5: not measured; no comparison report was produced.
+- A question both models got wrong: not measured; neither model completed.
+- Best score of unanswerable question 6 and lowest answerable score: not measured.
+
+### One thing that went wrong today, and how I fixed it
+
+- The embedding comparison hit Gemini's quota limit (HTTP 429). I stopped rather than retrying the same quota failure; the cache check confirmed no new vectors persisted. Retry after quota reset or after resolving the Gemini API quota.

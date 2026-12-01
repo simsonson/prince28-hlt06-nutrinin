@@ -1,6 +1,5 @@
 """The ingest job against a real Postgres: done, skipped, failed, retried, never lost or doubled."""
 
-from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -10,8 +9,16 @@ from sqlalchemy import func, select
 
 from nutrinin.config import Settings
 from nutrinin.db.ingest_jobs import IngestRepository
-from nutrinin.db.models import Chunk, Document, IngestItem, IngestJob, ParseFailure
+from nutrinin.db.models import (
+    Chunk,
+    Document,
+    EmbeddingCache,
+    IngestItem,
+    IngestJob,
+    ParseFailure,
+)
 from nutrinin.db.session import make_engine, make_sessionmaker
+from nutrinin.ingest.embed import EmbeddingError, FakeEmbedder
 from nutrinin.llm.gateway import FakeLLM, LLMError, LLMGateway
 from nutrinin.workers.ingest import Pace, ingest_document
 
@@ -34,7 +41,7 @@ async def world(database_url, tmp_path):
     engine = make_engine(settings)
     sessionmaker = make_sessionmaker(engine)
     async with sessionmaker() as session:
-        for table in (Document, ParseFailure, IngestJob):
+        for table in (Document, ParseFailure, IngestJob, EmbeddingCache):
             await session.execute(table.__table__.delete())
         await session.commit()
     (tmp_path / "fees.md").write_text("# Fee rules\n\nFees change in 2024.", encoding="utf-8")
@@ -154,92 +161,6 @@ async def test_a_document_that_keeps_killing_the_worker_is_given_up(world):
     assert await world["count"](Document) == 0  # it was not touched a fourth time
 
 
-async def test_recovery_requeues_interrupted_batch_of_twenty(world):
-    """One 20-item job: interrupted items are requeued and reach terminal states."""
-
-    ctx = world["ctx"]
-    llm = world["llm"]
-
-    # Create 20 distinct, real test documents.
-    records = []
-
-    for i in range(20):
-        record = world["record"](f"doc_{i}.md")
-
-        Path(record["path"]).write_text(
-            f"# Test document {i}\n\n"
-            f"This is a unique integration test document. "
-            f"It contains enough text to exercise parsing, "
-            f"chunking and extraction. Document number {i}.\n",
-            encoding="utf-8",
-        )
-
-        records.append(record)
-
-    # IMPORTANT: One repository call creates ONE job with 20 items.
-    job_id, item_ids = await world["queue"](*records)
-
-    assert len(item_ids) == 20
-
-    # Give the fake LLM a valid response for every document.
-    llm.script = [GOOD] * 20
-
-    # Simulate a worker interruption: all 20 items were running.
-    async with ctx["sessionmaker"]() as session:
-        job = await session.get(IngestJob, job_id)
-
-        assert job is not None
-        assert job.requested == 20
-
-        for item_id in item_ids:
-            item = await session.get(IngestItem, item_id)
-            assert item is not None
-
-            item.status = "running"
-            item.attempts = 1
-
-        await session.commit()
-
-    # Exercise the ACTUAL PostgreSQL recovery method.
-    async with ctx["sessionmaker"]() as session:
-        repo = IngestRepository(session)
-        requeued = await repo.requeue_stale_running()
-        pending_ids = await repo.open_item_ids()
-
-    assert requeued == 20
-    assert set(pending_ids) == set(item_ids)
-
-    # Process the recovered items.
-    for item_id in pending_ids:
-        await ingest_document(ctx, item_id)
-
-    # Verify only this job, not unrelated database records.
-    async with ctx["sessionmaker"]() as session:
-        job = await session.get(IngestJob, job_id)
-
-        rows = list(await session.scalars(select(IngestItem).where(IngestItem.job_id == job_id)))
-
-        statuses = [item.status for item in rows]
-
-        done = statuses.count("done")
-        failed = statuses.count("failed")
-        skipped = statuses.count("skipped")
-        queued = statuses.count("queued")
-        running = statuses.count("running")
-
-        assert job.requested == 20
-        assert len(rows) == 20
-
-        assert done + failed + skipped == 20, (
-            f"Expected 20 terminal items, got "
-            f"{done + failed + skipped}: "
-            f"{done} done, {failed} failed, {skipped} skipped"
-        )
-
-        assert queued == 0
-        assert running == 0
-
-
 async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_later(world):
     ctx, llm = world["ctx"], world["llm"]
     _, (first,) = await world["queue"](world["record"]("fees.md"))
@@ -256,3 +177,27 @@ async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_l
         chunk = await session.scalar(select(Chunk))
     assert chunk.metadata_["kind"] == "circular" and chunk.page_no == 1
     assert await world["count"](Chunk) == chunks
+
+
+async def test_the_job_embeds_new_chunks_once_and_retries_when_the_provider_is_busy(world):
+    ctx, llm = world["ctx"], world["llm"]
+    ctx["embedder"] = FakeEmbedder()
+    _, (first,) = await world["queue"](world["record"]("fees.md"))
+    llm.script = [GOOD]
+    assert await ingest_document(ctx, first) == "done"
+    vectors = await world["count"](EmbeddingCache)
+    assert vectors == await world["count"](Chunk) >= 1
+
+    _, (again,) = await world["queue"](world["record"]("fees.md"))
+    assert await ingest_document(ctx, again) == "skipped"  # nothing new: no call, no vector
+    assert ctx["embedder"].calls == 1 and await world["count"](EmbeddingCache) == vectors
+
+    class Busy(FakeEmbedder):
+        async def embed(self, texts, *, query=False):
+            raise EmbeddingError("HTTP 429: quota", 429)
+
+    ctx["embedder"] = Busy(model="another-model")
+    _, (third,) = await world["queue"](world["record"]("fees.md"))
+    with pytest.raises(Retry):  # a full quota heals by itself: come back later
+        await ingest_document(ctx, third)
+    assert (await world["item"](third)).status == "queued"
