@@ -49,3 +49,20 @@ Assumptions: 4 characters per token, 400-token chunks, 768-dimension embeddings 
 - Planned prefix: `data/raw/`, preserving the local relative paths as object keys.
 - Credentials belong only in `.env` (`R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).
 - Current upload: 10 objects, 63,625,537 bytes (63.6 MB); every object was verified with `head_object`.
+
+## Vectors (Day 12)
+
+<!-- vectors:start -->
+Measured today: 11,672 chunks from 3,139 pages = 3.7 chunks per page, 1,611,780 tokens.
+
+| | Today | Full target (2,000 pages) |
+|---|---|---|
+| Chunks | 11,672 | 7,437 |
+| Vectors at 768 numbers | 35.9 MB | 22.8 MB |
+| The same at 3072 numbers | 143.4 MB | 91.4 MB |
+| The same at 256 numbers | 12.0 MB | 7.6 MB |
+| Embedding everything once, list price | Rs 22.97 | Rs 14.63 |
+
+Rule: memory = chunks x numbers per vector x 4 bytes. Allow the same again for the index.
+For 1,000,000 chunks at 768 numbers: 3.1 GB of vectors.
+<!-- vectors:end -->
