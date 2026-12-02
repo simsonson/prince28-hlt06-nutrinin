@@ -834,3 +834,181 @@ Rank of the first right chunk for every question (- = not in the top 20):
 | 8 | How much vegetables and fruits should I provide to each student daily, | 1 | 1 |
 | 9 | Our mess uses a lot of cooking oil and salt. What does NIN recommend t | 2 | - |
 <!-- embeddings:end -->
+
+## D13 · Search
+
+### Retrieval checks
+
+- Question 1 answer-key pages: the API validation above did not return pages 20 or 66 in its top 5 (rank >5; no score for those pages). Its top score was 0.7041.
+- Separate earlier `compare_embeddings.py` run: page 66 appeared at rank 1 with score 0.789. This is a different run from the API validation and should not be combined with it.
+- Question 6 (idli-sambar vs poori-masala; no expected answer-key pages): top similarity score 0.693 (Annual Report, page 153).
+- Filter: `?doc_kind=guideline` returned 5 results. The zero-match filter `?doc_kind=__no_such_kind__` returned 0.
+
+### HNSW setting
+
+Keep `ef_search = 40`: all tested HNSW settings returned 100% recall@10, and 40 had the lowest p95 latency (202.9 ms), compared with 286.9 ms at 10 and 219.2 ms at 100.
+
+### Live endpoint check
+
+- `/health` returned HTTP 200, so the service was awake.
+- `GET https://nutrinin.onrender.com/v1/search` returned HTTP 404. The live search endpoint did not answer, so response time is not available.
+
+## Ask Your Corpus - API Search Validation
+
+Date: 2026-12-02
+Endpoint: GET /v1/search
+
+### 1. Normal semantic search
+
+Question: What does the NIN 'My Plate for the Day' recommend for vegetables and fruits?
+
+- Requested results: 5
+- Actual results: 5
+- Top similarity score: 0.7041
+- Retrieved documents: DIETARY GUIDELINES
+- Retrieved pages: 51, 53, 54, 102, 96
+- Expected answer-key pages (ICMR-NIN 2024, pages 20 and 66): Not found in top 5.
+- Observation: API search works, but the expected source pages were not retrieved in the top 5.
+
+### 2. Metadata filter
+
+Filter: doc_kind=guideline
+
+- Request: Successful
+- Applied filter returned in response: doc_kind=guideline
+- Actual results: 5
+- Retrieved document: DIETARY GUIDELINES
+- Retrieved pages: 51, 53, 54, 102, 96
+- Observation: Filter accepted. Results matched the unfiltered search.
+
+### 3. Zero-match filter
+
+Filter: doc_kind=__no_such_kind__
+
+- Actual result count: 0
+- Observation: Empty result list returned successfully.
+
+### 4. Invalid filter validation
+
+Filter: Bad-Name=1
+
+- HTTP status: 400
+- Observation: Invalid filter correctly rejected.
+
+### 5. Unanswerable question
+
+Question: What will vegetable prices be at Koyambedu market tomorrow?
+
+- Requested results: 3
+- Actual results: 3
+- Top result: National Nutrition Monitoring, page 39, score 0.6081
+- Second result: National Nutrition Monitoring, page 42, score 0.6049
+- Third result: DIETARY GUIDELINES, page 115, score 0.5935
+- Observation: Vector search returns nearest chunks even when the corpus cannot answer the question.
+
+### 6. Similarity score comparison
+
+| Measurement | Score |
+|---|---:|
+| Answerable Q1 top score | 0.7041 |
+| Unanswerable Q3 top score | 0.6081 |
+| Observed difference | 0.0960 |
+
+Calculation: 0.7041 - 0.6081 = 0.0960
+
+The observed gap is preliminary and is not a production-ready refusal threshold. More answerable and unanswerable evaluation questions are needed.
+
+### 7. Overall findings
+
+- Search API successfully returned the requested results.
+- Metadata filtering worked.
+- Zero-match filtering returned zero results.
+- Invalid filters returned HTTP 400.
+- Unanswerable queries returned nearest chunks.
+- Expected answer-key pages were not retrieved in the top five for Q1.
+- Retrieval relevance and refusal-threshold calibration require further improvement.
+
+
+### 8. Neon chunk embedding population
+
+- Total chunks: 573
+- Chunks with embeddings: 441
+- Chunks without embeddings: 132
+- Population: 76.96%
+- Missing chunks found in Gemini 001 cache (768 dimensions): 0
+- Missing chunks requiring further investigation: 132
+
+Observation: The pgvector column and HNSW index are created successfully. Existing vectors are partially populated. Remaining chunks require compatible embeddings before they can participate in vector similarity search.
+
+
+### 9. Parent chunk embedding policy
+
+- Total chunks: 573
+- Embedding-eligible chunks: 441
+- Embedded text chunks: 349
+- Embedded table chunks: 92
+- Parent chunks: 132
+- Parent chunks intentionally excluded from embedding: Yes
+
+Implementation evidence:
+- The missing() query excludes Chunk.kind == "parent".
+- cache_counts() excludes parent chunks.
+- chunks.py inserts parent chunks first and assigns their IDs to child chunks using parent_id.
+- Child chunks carry the parent_id relationship.
+- All 441 eligible chunks have Gemini Embedding 001 vectors (768 dimensions).
+
+Final result:
+All eligible text and table chunks are embedded.
+The 132 parent chunks do not require embeddings under the current design.
+No additional Gemini embedding requests are required.
+
+### 10. Parent-child retrieval architecture
+
+- Parent chunks created: Yes
+- Child-to-parent relationships: Yes
+- parent_id stored in PostgreSQL: Yes
+- parent_id carried into retrieval Hit: Yes
+- Parent chunks embedded: No (intentionally excluded)
+- Parent text fetched during vector search: Not implemented
+- Parent context included in API response: Not implemented
+
+Observation:
+The current vector retrieval searches embedded child chunks and
+preserves their parent_id. Parent-context expansion remains a
+future retrieval enhancement.
+
+## D13 · The index: recall against speed
+
+<!-- index:start -->
+441 vectors, 50 queries, k = 10.
+
+| Search | recall@10 | p95 ms | median ms |
+|---|---|---|---|
+| Exact (no index) | 100% | 663.8 | 396.9 |
+| HNSW, ef_search = 10 | 100% | 286.9 | 161.3 |
+| HNSW, ef_search = 40 | 100% | 202.9 | 148.0 |
+| HNSW, ef_search = 100 | 100% | 219.2 | 131.8 |
+
+EXPLAIN ANALYZE (ef_search = 10):
+
+```
+Limit  (cost=206.79..206.82 rows=10 width=12) (actual time=2.024..2.027 rows=10.00 loops=1)
+  Buffers: shared hit=1512
+  ->  Sort  (cost=206.79..207.90 rows=441 width=12) (actual time=2.022..2.023 rows=10.00 loops=1)
+        Sort Key: ((embedding <=> '[...]'::vector))
+        Sort Method: top-N heapsort  Memory: 25kB
+        Buffers: shared hit=1512
+        ->  Seq Scan on chunks  (cost=0.00..197.26 rows=441 width=12) (actual time=0.113..1.928 rows=441.00 loops=1)
+              Filter: ((embedding IS NOT NULL) AND ((strategy)::text = 'structure'::text))
+              Rows Removed by Filter: 132
+              Buffers: shared hit=1512
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.163 ms
+Execution Time: 2.066 ms
+```
+<!-- index:end -->
+
+### One thing that went wrong today, and how I fixed it
+
+The ingestion worker test failed because `get_file` dropped the record's `permission_status`. `Source` defaulted it to `unknown`, so an approved source was blocked. I passed the record's permission status through to `Source`. The focused regression test passed, Ruff passed, and `uv run poe test` passed all 170 unit tests.

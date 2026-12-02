@@ -8,11 +8,13 @@ from nutrinin.api.deps import (
     get_manifest,
     get_queue,
     get_repo,
+    get_retriever,
     get_usage_repo,
 )
 from nutrinin.api.main import create_app
 from nutrinin.config import Settings
 from nutrinin.llm.gateway import FakeLLM, LLMGateway
+from tests.unit.helpers import hit
 
 # Tiny fake records: unit tests never touch a real database or your data file.
 SAMPLE = [
@@ -147,6 +149,30 @@ MANIFEST = [
 ]
 
 
+class FakeRetriever:
+    """Returns the hits a test puts in `hits`, and remembers what it was asked."""
+
+    def __init__(self):
+        self.hits = [
+            hit(1, "Path parameters are declared with curly braces in the path."),
+            hit(2, "Query parameters are the function parameters that are not in the path."),
+        ]
+        self.seen: list[dict] = []
+        self.error: Exception | None = None
+        self.settings = Settings(app_env="ci", database_url="postgresql://x/y", _env_file=None)
+
+    async def search(self, query, *, k=5, filters=None, **options):
+        self.seen.append({"query": query, "k": k, "filters": filters or {}, **options})
+        if self.error:
+            raise self.error
+        return self.hits[:k]
+
+
+@pytest.fixture
+def retriever():
+    return FakeRetriever()
+
+
 @pytest.fixture
 def queue():
     return FakeQueue()
@@ -158,7 +184,7 @@ def ingest_repo():
 
 
 @pytest.fixture
-def client(settings, db_state, llm, queue, ingest_repo):
+def client(settings, db_state, llm, queue, ingest_repo, retriever):
     app = create_app(settings)
     app.dependency_overrides[get_repo] = lambda: FakeRepo(SAMPLE)
     app.dependency_overrides[check_db] = lambda: db_state["up"]
@@ -167,5 +193,6 @@ def client(settings, db_state, llm, queue, ingest_repo):
     app.dependency_overrides[get_queue] = lambda: queue
     app.dependency_overrides[get_ingest_repo] = lambda: ingest_repo
     app.dependency_overrides[get_manifest] = lambda: MANIFEST
+    app.dependency_overrides[get_retriever] = lambda: retriever
     with TestClient(app) as c:
         yield c

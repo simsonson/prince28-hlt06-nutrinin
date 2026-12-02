@@ -8,11 +8,13 @@ from nutrinin.api.deps import (
     get_manifest,
     get_queue,
     get_repo,
+    get_retriever,
     get_usage_repo,
 )
 from nutrinin.api.main import create_app
 from nutrinin.config import Settings
 from nutrinin.llm.gateway import FakeLLM, LLMGateway
+from tests.unit.helpers import hit
 
 # Tiny fake records: unit tests never touch a real database or your data file.
 SAMPLE = [
@@ -118,6 +120,22 @@ class FakeUsageRepo:
         ]
 
 
+class FakeRetriever:
+    def __init__(self):
+        self.hits = [
+            hit(1, "Path parameters are declared with curly braces in the path."),
+            hit(2, "Query parameters are the function parameters that are not in the path."),
+        ]
+        self.seen: list[dict] = []
+        self.error: Exception | None = None
+
+    async def search(self, query, *, k=5, filters=None, **options):
+        self.seen.append({"query": query, "k": k, "filters": filters or {}, **options})
+        if self.error:
+            raise self.error
+        return self.hits[:k]
+
+
 @pytest.fixture
 def settings():
     # _env_file=None: ignore your local .env so tests behave the same everywhere
@@ -167,6 +185,11 @@ def ingest_repo():
 
 
 @pytest.fixture
+def retriever():
+    return FakeRetriever()
+
+
+@pytest.fixture
 def manifest():
     def record(n: int, **changes):
         return {
@@ -183,7 +206,7 @@ def manifest():
 
 
 @pytest.fixture
-def client(settings, db_state, llm, usage_repo, queue, ingest_repo, manifest):
+def client(settings, db_state, llm, usage_repo, queue, ingest_repo, manifest, retriever):
     app = create_app(settings)
 
     app.dependency_overrides[get_repo] = lambda: FakeRepo(SAMPLE)
@@ -194,6 +217,7 @@ def client(settings, db_state, llm, usage_repo, queue, ingest_repo, manifest):
     app.dependency_overrides[get_queue] = lambda: queue
     app.dependency_overrides[get_ingest_repo] = lambda: ingest_repo
     app.dependency_overrides[get_manifest] = lambda: manifest
+    app.dependency_overrides[get_retriever] = lambda: retriever
 
     with TestClient(app) as c:
         yield c
