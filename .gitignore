@@ -34,3 +34,12 @@ data/manifest.jsonl.backup
 eval/cache/
 
 nutrinin_before_dedup.dump
+
+# Local database backups and archival snapshots
+/backups/nutrinin_before_reduce28.dump
+/data/manifest.jsonl.before-failed-cleanup
+/data/manifest.jsonl.before_reduce28
+
+/backups/nutrinin_before_reduce28.dump
+/data/manifest.jsonl.before-failed-cleanup
+/data/manifest.jsonl.before_reduce28
