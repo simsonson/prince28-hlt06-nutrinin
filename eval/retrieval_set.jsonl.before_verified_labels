@@ -1,0 +1,11 @@
+{"q": "What does the NIN 'My Plate for the Day' recommend for vegetables and fruits?", "expect": ["TODO"]}
+{"q": "NIN '??? ????????? ??? ?????' ?????????? ??????? ??????? ??????? ?????????????????", "expect": ["TODO"]}
+{"q": "How much protein per day do the 2020 nutrient requirements give for an adult man of moderate activity?", "expect": ["TODO"]}
+{"q": "What is the iron content of ragi per 100 g in IFCT 2017?", "expect": [{"doc": "T. Longvah", "page": 151}]}
+{"q": "Our hostel lunch is rice, sambar, potato fry, curd and pickle every day. Score it against the NIN guidelines and suggest 3 low-cost changes for 600 students.", "expect": ["TODO"]}
+{"q": "Compare the protein and fibre of idli-sambar and poori-masala breakfasts per serving.", "expect": []}
+{"q": "What will vegetable prices be at Koyambedu market tomorrow?", "expect": []}
+{"q": "We serve rice and sambar regularly. How much pulses should we include in a balanced daily menu for each student according to NIN?", "expect": ["TODO"]}
+{"q": "Can I replace some of the regular rice with ragi, bajra or other millets without affecting the nutritional balance?", "expect": ["TODO"]}
+{"q": "How much vegetables and fruits should I provide to each student daily, and can potato be counted towards the vegetable target?", "expect": ["TODO"]}
+{"q": "Our mess uses a lot of cooking oil and salt. What does NIN recommend to reduce them while keeping our South Indian meals nutritious and tasty?", "expect": ["TODO"]}

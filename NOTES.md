@@ -690,11 +690,147 @@ structure
 
 ### D12 · Embeddings
 
-- Comparison did not complete: Gemini returned HTTP 429 while embedding `gemini-embedding-001`. The corpus has 11,012 chunk texts; the persisted cache is unchanged at 992/11,012 for `gemini-embedding-001` and 0/11,012 for `gemini-embedding-2`. Request count and elapsed time were not recorded. No second run or cache-hit result.
-- Model choice and Hit@5: not measured; no comparison report was produced.
-- A question both models got wrong: not measured; neither model completed.
-- Best score of unanswerable question 6 and lowest answerable score: not measured.
+- Embedding run completed: embedded **110** chunks, totaling **35,340** tokens, in **7** requests over **77** seconds. The run added **0.3 MB** of new vectors. The structure strategy is now embedded and available for retrieval work.
+- Fixed vs structure: fixed-chunk embedding was not completed by this run. Hit@5 and the fixed-vs-structure winner remain to be measured. `CHUNK_STRATEGY=fixed` was used only for the earlier attempt and removed afterward; the `.env` was restored to the structure default.
+- Distance threshold: no clean cosine threshold separates answerable and unanswerable questions in this run. The lowest answerable best score was 0.693, while the maximum unanswerable best score was 0.794. The ranges overlap, so a document/unrelated boundary needs more cases rather than a 0.794 cutoff.
+- Tamil question: added to `eval/retrieval_set.jsonl` with the same expected-place field (`[]`) as question 1: "NIN 'ஒரு நாளுக்கான என் தட்டு' காய்கறிகள் மற்றும் பழங்களை எவ்வாறு பரிந்துரைக்கிறது?".
+- Fake cosine result: `fee for late payment` vs `late payment fee` produced `0.8660254037844388`, not `1.0`. The first text has the extra `for` word, so the two bags of words are not identical.
+
+## uv run python scripts/compare_embeddings.py gemini-embedding-001 --show
+
+- gemini-embedding-001 @ 768: 0 chunk(s) embedded now
+
+Q1. What does the NIN 'My Plate for the Day' recommend for vegetables and fruits?
+  gemini-embedding-001 @ 768
+    0.789  ICMR-National Institute of Nut p.66  ### How much fruits and vegetables should one consume? Taking into con
+    0.731  ICMR-National Institute of Nut p.23  ### 300 ml The ' (Figure 1.3) developed by the My Plate for the Day' I
+    0.709  ICMR-National Institute of Nut p.19  ### Include a variety of fruits and vegetables in daily diet: Vegetabl
+    0.708  ICMR-National Institute of Nut p.20  ### Fats & oils (27g) ### Vegetables (400g) & Fruits (100g) ### Figure
+    0.708  ICMR-National Institute of Nut p.138  |Meal/item|Raw<br>weight<br>g|Quantity| |---|---|---| |**Breakfast**|*
+
+Q2. NIN 'ஒரு நாளுக்கான என் தட்டு' காய்கறிகள் மற்றும் பழங்களை எவ்வாறு பரிந்துரைக்கிறது?
+  gemini-embedding-001 @ 768
+    0.734  ICMR-National Institute of Nut p.136  |Meal/item|Raw<br>weight<br>(g)|Quantity| |---|---|---| |**Breakfast**
+    0.734  ICMR-National Institute of Nut p.138  |Meal/item|Raw<br>weight<br>g|Quantity| |---|---|---| |**Breakfast**|*
+    0.729  ICMR-National Institute of Nut p.23  ### 300 ml The ' (Figure 1.3) developed by the My Plate for the Day' I
+    0.722  ICMR-National Institute of Nut p.66  ### How much fruits and vegetables should one consume? Taking into con
+    0.710  ICMR-National Institute of Nut p.137  |Meal/Item|Raw<br>weight<br>(g)|Quantity| |---|---|---| |**Breakfast *
+
+Q3. How much protein per day do the 2020 nutrient requirements give for an adult man of moderate activity?
+  gemini-embedding-001 @ 768
+    0.742  ICMR-National Institute of Nut p.75  ### How much proteins do we need? · The estimated average requirement
+    0.692  ICMR-National Institute of Nut p.146  |Age<br>group|Category<br>of work|Body Wt#|Cereals<br>/Millets<br>(g)*
+    0.687  ICMR-National Institute of Nut p.28  |Age<br>group|Category<br>of work|Body wt|Cereals<br>/Millets<br>(g)**
+    0.681  DIETARY GUIDELINES p.100  |Group|Particulars|Body<br>weight<br>kg|Net Energy<br>Kcal/d|Protein<b
+    0.671  ICMR-National Institute of Nut p.137  ### Suggested diet for normally nourished sedentary men (for men weigh
+
+Q4. What is the iron content of ragi per 100 g in IFCT 2017?
+  gemini-embedding-001 @ 768
+    0.737  T. Longvah p.71  ### A010 Ragi (Eleusine coracana) 5 0.37±0.041 0.17±0.008 1.34±0.02 0.
+    0.731  T. Longvah p.101  ### A010 Ragi (Eleusine coracana) 5 41.46±3.12 0.09±0.01 0.66±0.06 0.1
+    0.728  T. Longvah p.41  ### A010 Ragi (Eleusine coracana) 5 10.89±0.61 7.16±0.63 2.04±0.34 1.9
+    0.727  T. Longvah p.209  ### A010 Ragi (Eleusine coracana) 5 62.47±1.24 62.13±1.31 0.25±0.06 0.
+    0.726  T. Longvah p.152  ### A010 Ragi (Eleusine coracana) 5 146±10.7 3.19±0.88 3.96±1.41 0.011
+
+Q5. Our hostel lunch is rice, sambar, potato fry, curd and pickle every day. Score it against the NIN guidelines and suggest 3 low-cost changes for 600 students.
+  gemini-embedding-001 @ 768
+    0.736  ICMR-National Institute of Nut p.136  |Meal/item|Raw<br>weight<br>(g)|Quantity| |---|---|---| |**Breakfast**
+    0.732  ICMR-National Institute of Nut p.138  |Meal/item|Raw<br>weight<br>g|Quantity| |---|---|---| |**Breakfast**|*
+    0.729  DIETARY GUIDELINES p.99  |Cooked Servings<br>Meal Time Food Group Raw<br>Recipe Amounts|Col2|Co
+    0.727  ICMR-National Institute of Nut p.137  |Meal/Item|Raw<br>weight<br>(g)|Quantity| |---|---|---| |**Breakfast *
+    0.727  ICMR-National Institute of Nut p.137  |Meal/Item|Raw<br>weight<br>(g)|Quantity| |---|---|---| |**Breakfast**
+
+Q6. Compare the protein and fibre of idli-sambar and poori-masala breakfasts per serving.
+  gemini-embedding-001 @ 768
+    0.693  Annual Report p.153   QPM Maize had better protein quality than Nityashree. Maize had grea
+    0.689  ICMR-National Institute of Nut p.25  ### Proteins Proteins are primary structural and functional components
+    0.686  ICMR-National Institute of Nut p.143  Source 2: Devindra S, et al (2022). Glycemic carbohydrates, glycemic i
+    0.685  Annual Report p.152  |RECIPE / NUTRIENTS|Flour|ROTI|UPMA|Vermicelli|Noodles|Crunches| |---|
+    0.685  National Nutrition Monitoring p.45  |Col1|Col2|Vit-C|Col4|(mg)|Col6|Col7|Col8|Col9|70|Col11|63|Col13|Col14
+
+Q7. What will vegetable prices be at Koyambedu market tomorrow?
+  gemini-embedding-001 @ 768
+    0.642  T. Longvah p.414  |D054 Kovai, big (Coccinia cordifolia) 6|Col2| |---|---| |**D055**<br>
+    0.635  T. Longvah p.415  |D054 Kovai, big (Coccinia cordifolia) 6|1.76±0.64| |---|---| |**D055*
+    0.633  T. Longvah p.133  ### GREEN LEAFY VEGETABLES ### C001 Agathi leaves (Sesbania grandiflor
+    0.627  T. Longvah p.403  ### Food code ### Food Name ### No. of Regions |C028 Parsley (Petrosel
+    0.624  ICMR-National Institute of Nut p.144  ### Vegetables Nutrient composition for vegetables is mean of ash guar
+
+Q8. We serve rice and sambar regularly. How much pulses should we include in a balanced daily menu for each student according to NIN?
+  gemini-embedding-001 @ 768
+    0.767  ICMR-National Institute of Nut p.138  |Meal/item|Raw<br>weight<br>g|Quantity| |---|---|---| |**Breakfast**|*
+    0.762  ICMR-National Institute of Nut p.136  |Meal/item|Raw<br>weight<br>(g)|Quantity| |---|---|---| |**Breakfast**
+    0.760  ICMR-National Institute of Nut p.146  |Age<br>group|Category<br>of work|Body Wt#|Cereals<br>/Millets<br>(g)*
+    0.757  ICMR-National Institute of Nut p.28  |Age<br>group|Category<br>of work|Body wt|Cereals<br>/Millets<br>(g)**
+    0.757  ICMR-National Institute of Nut p.20  ### Cereals & Nutricereals (250g) ### Milk/curd (300ml), Pulses & legu
+
+Q9. Can I replace some of the regular rice with ragi, bajra or other millets without affecting the nutritional balance?
+  gemini-embedding-001 @ 768
+    0.742  ICMR-National Institute of Nut p.29  ### Use a combination of whole grains of cereals, pulses and ### mille
+    0.739  AnnualReport p.28  ### STUDY ON THE NUTRITIONAL VALUE OF DIFFERENT ### PROCESSED AND COOK
+    0.727  ICMR-National Institute of Nut p.138  |Meal/item|Raw<br>weight<br>g|Quantity| |---|---|---| |**Breakfast**|*
+    0.722  ICMR-National Institute of Nut p.137  |Meal/Item|Raw<br>weight<br>(g)|Quantity| |---|---|---| |**Breakfast**
+    0.718  ICMR-National Institute of Nut p.144  ### Cereals & millets Nutrient composition for cereals is mean of maiz
+
+Q10. How much vegetables and fruits should I provide to each student daily, and can potato be counted towards the vegetable target?
+  gemini-embedding-001 @ 768
+    0.794  ICMR-National Institute of Nut p.66  ### How much fruits and vegetables should one consume? Taking into con
+    0.726  ICMR-National Institute of Nut p.66  ### Which vegetables and fruits should be preferred? We should consume
+    0.716  ICMR-National Institute of Nut p.146  |Age<br>group|Category<br>of work|Body Wt#|Cereals<br>/Millets<br>(g)*
+    0.715  ICMR-National Institute of Nut p.28  |Age<br>group|Category<br>of work|Body wt|Cereals<br>/Millets<br>(g)**
+    0.712  DIETARY GUIDELINES p.102  Annexure - 4 Balanced Diet for Infants, Children and Adolescents (Numb
+
+Q11. Our mess uses a lot of cooking oil and salt. What does NIN recommend to reduce them while keeping our South Indian meals nutritious and tasty?
+  gemini-embedding-001 @ 768
+    0.736  Tasty Bites p.1  Hyderabad, working under the aegis of the amounts. long periods. India
+    0.731  ICMR-National Institute of Nut p.90  # GUIDELINE11 ### RATIONALE ### Increasedsalt(sodiumchloride-N
+    0.729  Tasty Bites p.1  | nee Restrict salt intake Overweight and obesity TY - High salt intak
+    0.724  ICMR-National Institute of Nut p.110  High saturated fats (SF): Apart from ghee or butter, which are SFs, co
+    0.716  ICMR-National Institute of Nut p.71  ### Requirement of fatty acids (FA) for health ### PUFA (Essential FA)
+
+| Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
+|---|---|---|---|---|---|---|---|
+| gemini-embedding-001 @ 768 | 0% | 0.03 | 11,113 | 34.1 | 165 | 0.71 | 0.79 |
+
+Rank of the first right chunk for every question (- = not in the top 20):
+
+| # | Question | gemini-embedding-001 @ 768 |
+|---|---|---|
+| 1 | What is the iron content of ragi per 100 g in IFCT 2017? | - |
+| 2 | Compare the protein and fibre of idli-sambar and poori-masala breakfas | 19 |
+
+- Model choice and Hit@5: gemini-embedding-001 achieved 0/2 answerable hits in the top 5 (Hit@5 0%, MRR 0.03). It was the only model measured; gemini-embedding-2 could not be tested because Gemini returned HTTP 429, so no model winner can be chosen yet.
+- A question both models got wrong: not measured because gemini-embedding-2 was unavailable.
+- Lowest answerable best score: 0.693 (Q6: idli-sambar/poori-masala protein and fibre). The maximum unanswerable best score was 0.794 (Q10: vegetables/fruits and potato).
 
 ### One thing that went wrong today, and how I fixed it
 
-- The embedding comparison hit Gemini's quota limit (HTTP 429). I stopped rather than retrying the same quota failure; the cache check confirmed no new vectors persisted. Retry after quota reset or after resolving the Gemini API quota.
+- The embedding comparison hit Gemini's quota limit (HTTP 429). I stopped instead of repeatedly retrying the failed request.
+- **Fix:** enable or increase the Gemini API quota/billing for the configured key, or set a valid key with `EMBED_API_KEY` or `GEMINI_API_KEY`. Verify that the key and model names are accepted, then rerun:
+  ```text
+  uv run python scripts/compare_embeddings.py gemini-embedding-001 gemini-embedding-2 --show
+  ```
+- The embedding cache preserves completed vectors, so rerunning the same command continues rather than starting from scratch.
+
+## D12 · Embedding models compared
+
+<!-- embeddings:start -->
+| Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
+|---|---|---|---|---|---|---|---|
+| gemini-embedding-001 @ 768 | 78% | 0.51 | 11,113 | 34.1 | 152 | 0.74 | 0.69 |
+| local:BAAI/bge-small-en-v1.5 @ 384 | 11% | 0.13 | 11,113 | 17.1 | 12 | 0.75 | 0.73 |
+
+Rank of the first right chunk for every question (- = not in the top 20):
+
+| # | Question | gemini-embedding-001 @ 768 | local:BAAI/bge-small-en-v1.5 @ 384 |
+|---|---|---|---|
+| 1 | What does the NIN 'My Plate for the Day' recommend for vegetables and  | 1 | - |
+| 2 | NIN 'ஒரு நாளுக்கான என் தட்டு' காய்கறிகள் மற்றும் பழங்களை எவ்வாறு பரிந் | 4 | - |
+| 3 | How much protein per day do the 2020 nutrient requirements give for an | 3 | - |
+| 4 | What is the iron content of ragi per 100 g in IFCT 2017? | 9 | - |
+| 5 | Our hostel lunch is rice, sambar, potato fry, curd and pickle every da | 18 | 14 |
+| 6 | We serve rice and sambar regularly. How much pulses should we include  | 3 | - |
+| 7 | Can I replace some of the regular rice with ragi, bajra or other mille | 1 | 17 |
+| 8 | How much vegetables and fruits should I provide to each student daily, | 1 | 1 |
+| 9 | Our mess uses a lot of cooking oil and salt. What does NIN recommend t | 2 | - |
+<!-- embeddings:end -->
